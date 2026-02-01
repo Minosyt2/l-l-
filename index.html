@@ -1,0 +1,139 @@
+/* =============================
+ WEB SOCIAL NETWORK - CORE SYSTEM
+ Real product base (Web platform)
+ Tech: Node.js + Express + MongoDB + JWT + HTML
+ ============================= */
+
+// ================= BACKEND =================
+// server.js
+const express = require('express');
+const mongoose = require('mongoose');
+const cors = require('cors');
+const bcrypt = require('bcrypt');
+const jwt = require('jsonwebtoken');
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+mongoose.connect('mongodb://127.0.0.1:27017/websocial');
+
+// --------- MODELS ---------
+const UserSchema = new mongoose.Schema({
+  username:String,
+  email:String,
+  password:String,
+  avatar:String,
+  followers:[String],
+  following:[String],
+  role:{type:String, default:'user'},
+  created:{type:Date, default:Date.now}
+});
+
+const PostSchema = new mongoose.Schema({
+  author:String,
+  text:String,
+  image:String,
+  video:String,
+  likes:[String],
+  comments:[{user:String,text:String,date:Date}],
+  created:{type:Date, default:Date.now}
+});
+
+const User = mongoose.model('User', UserSchema);
+const Post = mongoose.model('Post', PostSchema);
+
+// --------- AUTH ---------
+app.post('/api/register', async(req,res)=>{
+  const hash = await bcrypt.hash(req.body.password,10);
+  const user = await User.create({...req.body,password:hash});
+  res.json(user);
+});
+
+app.post('/api/login', async(req,res)=>{
+  const user = await User.findOne({email:req.body.email});
+  if(!user) return res.sendStatus(401);
+  const ok = await bcrypt.compare(req.body.password,user.password);
+  if(!ok) return res.sendStatus(401);
+  const token = jwt.sign({id:user._id,role:user.role},'secret');
+  res.json({token,user});
+});
+
+// --------- POSTS ---------
+app.post('/api/posts', async(req,res)=>{
+  const post = await Post.create(req.body);
+  res.json(post);
+});
+
+app.get('/api/posts', async(req,res)=>{
+  const posts = await Post.find().sort({created:-1});
+  res.json(posts);
+});
+
+app.post('/api/like/:id', async(req,res)=>{
+  const p = await Post.findById(req.params.id);
+  if(!p.likes.includes(req.body.user)) p.likes.push(req.body.user);
+  await p.save();
+  res.json(p);
+});
+
+app.post('/api/comment/:id', async(req,res)=>{
+  const p = await Post.findById(req.params.id);
+  p.comments.push({user:req.body.user,text:req.body.text,date:new Date()});
+  await p.save();
+  res.json(p);
+});
+
+// --------- FOLLOW ---------
+app.post('/api/follow', async(req,res)=>{
+  const {from,to} = req.body;
+  await User.findByIdAndUpdate(from,{$push:{following:to}});
+  await User.findByIdAndUpdate(to,{$push:{followers:from}});
+  res.json({ok:true});
+});
+
+// --------- ADMIN ---------
+app.get('/api/admin/users', async(req,res)=>{
+  const users = await User.find();
+  res.json(users);
+});
+
+app.delete('/api/admin/post/:id', async(req,res)=>{
+  await Post.findByIdAndDelete(req.params.id);
+  res.json({deleted:true});
+});
+
+app.listen(3000,()=>console.log('Web Social Network started on 3000'));
+
+
+// ================= FRONTEND =================
+/* index.html */
+/*
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Web Social</title>
+</head>
+<body>
+<h2>Web Social Feed</h2>
+<div id="feed"></div>
+
+<script>
+fetch('http://localhost:3000/api/posts')
+.then(r=>r.json())
+.then(posts=>{
+  posts.forEach(p=>{
+    document.getElementById('feed').innerHTML += `
+      <div style="border:1px solid #ccc;margin:10px;padding:10px">
+        <b>${p.author}</b><br>
+        ${p.text}<br>
+        ❤️ ${p.likes.length}
+      </div>
+    `;
+  })
+})
+</script>
+</body>
+</html>
+*/
